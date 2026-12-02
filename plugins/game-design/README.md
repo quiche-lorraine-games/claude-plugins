@@ -28,7 +28,7 @@ Pour savoir si un build peut partir en playtest, demander « c'est prêt pour un
 python3 ~/.claude/plugins/marketplaces/quiche-lorraine-games/plugins/game-design/skills/pret-playtest/scripts/audit.py . --distance
 ```
 
-Options : `--distance` (testeurs sans toi), `--generique` (jeu hors du studio : sans intro, menus ni kit), `--kit <dossier>` (compare `addons/qlg_kit` à une copie du dépôt `godot-kit`), `--json`. Il ne lit que GDScript et les scènes ; Unity et Unreal se vérifient avec la checklist de la fiche « Rendre un jeu playtestable ».
+Options : `--distance` (testeurs sans toi), `--generique` (jeu hors du studio : sans intro, menus ni kit), `--kit <dossier>` (compare `addons/qlg_kit` à une copie du dépôt `godot-kit`), `--version-kit` et `--version-playtrail` (dernières versions, pour signaler une copie en retard), `--json`. Au-delà du minimum de la fiche, il regarde aussi les options de base (volume, plein écran), la CI du commit du build et la signature des exécutables Windows et macOS (alerte SmartScreen ou Gatekeeper chez les testeurs à distance). Il ne lit que GDScript et les scènes ; Unity et Unreal se vérifient avec la checklist de la fiche « Rendre un jeu playtestable ».
 
 Pour un projet où le référentiel doit être systématiquement consulté, ajouter au `CLAUDE.md` du jeu :
 

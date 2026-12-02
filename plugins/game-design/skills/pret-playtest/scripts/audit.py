@@ -34,6 +34,8 @@ CRITERES = {
     "11": "Instructions d'une page (à distance)",
     "12": "Logs écrits sur disque (à distance)",
     "13": "Installation testée par quelqu'un d'extérieur (à distance)",
+    "O": "Options de base : volumes, plein écran",
+    "C": "CI verte sur le commit du build",
     "S1": "Studio : intro du studio au lancement",
     "S2": "Studio : menu principal",
     "S3": "Studio : menu pause",
@@ -91,6 +93,10 @@ KIT_TOUCHES = re.compile(r"\.define\(\s*&?\"(\w+)\"\s*,\s*\[[^\]]*\]\s*(,\s*(tru
 MENU_PRINCIPAL = re.compile(r"main_?menu|menu_?principal|title_?screen|ecran_?titre|(^|/)(title|titre|menu)$",
                             re.IGNORECASE)
 MENU_PAUSE = re.compile(r"pause", re.IGNORECASE)
+VOLUME = re.compile(r"set_bus_volume_(?:db|linear)\(|bind_bus\(")
+PLEIN_ECRAN = re.compile(r"window_set_mode\(|WINDOW_MODE_(?:EXCLUSIVE_)?FULLSCREEN|QlgGraphics\.new\(|"
+                         r"apply_fullscreen\(")
+KIT_ACTION = re.compile(r"godot-kit/\.github/actions/([\w-]+)@v?([\w.\-]+)")
 
 
 # --- Lecture des fichiers de configuration de Godot ---------------------------------
@@ -258,11 +264,16 @@ def touche_dependante_disposition(ev):
 # --- Audit ----------------------------------------------------------------------------
 
 class Audit:
-    def __init__(self, racine, distance=False, studio=True, kit_reference=None):
+    def __init__(self, racine, distance=False, studio=True, kit_reference=None, derniere_kit=None,
+                 derniere_playtrail=None):
         self.racine = os.path.abspath(racine)
         self.distance = distance
         self.studio = studio
         self.kit_reference = kit_reference
+        if not derniere_kit and kit_reference:
+            derniere_kit = lire_texte(os.path.join(kit_reference, KIT, "VERSION")).strip() or None
+        self.derniere_kit = derniere_kit
+        self.derniere_playtrail = derniere_playtrail
         self.resultats = []
         self.projet = lire_cfg(os.path.join(self.racine, "project.godot"))
         chemin_presets = os.path.join(self.racine, "export_presets.cfg")
@@ -297,6 +308,7 @@ class Audit:
                     "nom": chaine(valeurs.get("name")) or section,
                     "plateforme": chaine(valeurs.get("platform")) or "?",
                     "chemin": chaine(valeurs.get("export_path")) or "",
+                    "options": self.presets_cfg.get(section + ".options", {}),
                     "features": [x.strip() for x in (chaine(valeurs.get("custom_features")) or "").split(",")
                                  if x.strip()],
                 })
@@ -607,6 +619,56 @@ class Audit:
                 lignes.append(f"{systeme} : {b}/{rel}")
         return lignes
 
+    def workflows(self):
+        dossier = os.path.join(self.racine, ".github", "workflows")
+        if not os.path.isdir(dossier):
+            return {}
+        return {nom: lire_texte(os.path.join(dossier, nom)) for nom in sorted(os.listdir(dossier))
+                if nom.endswith((".yml", ".yaml"))}
+
+    def options(self):
+        volume = self.code.fichiers_avec(VOLUME)
+        plein_ecran = self.code.fichiers_avec(PLEIN_ECRAN)
+        if not volume:
+            self.ajouter("O", ATTENTION, "Aucun réglage de volume (AudioServer.set_bus_volume_db, ou bind_bus du "
+                         "kit) : un testeur gêné par le son ne peut que couper tout son ordinateur.")
+        if not plein_ecran:
+            self.ajouter("O", ATTENTION, "Aucun passage plein écran ou fenêtré (DisplayServer.window_set_mode, ou "
+                         "QlgGraphics du kit).")
+        if volume and plein_ecran:
+            self.ajouter("O", A_VERIFIER, "Volume et plein écran trouvés : vérifie qu'ils sont dans les options, "
+                         "et gardés d'un lancement à l'autre.", sorted(set(volume + plein_ecran))[:6])
+
+    def ci(self):
+        workflows = self.workflows()
+        commit = (git(self.racine, "rev-parse", "--short", "HEAD") or "").strip()
+        if not workflows:
+            self.ajouter("C", INFO, "Pas de CI (.github/workflows) : lance les tests du jeu à la main sur le "
+                         "commit du build" + (f" ({commit})." if commit else "."))
+            return
+        details = []
+        for nom, texte in workflows.items():
+            tests = "test-headless" in texte or re.search(r"godot[^\n]*(--script|-s )|gut_cmdln|godot_test\.sh",
+                                                         texte)
+            details.append(f"{nom}{' : lance des tests' if tests else ''}")
+        self.ajouter("C", A_VERIFIER, "Vérifie que la CI est verte sur le commit du build"
+                     + (f" ({commit})" if commit else "") + " : un test rouge sur ce commit se retrouvera "
+                     "chez les testeurs.", details)
+
+    def signature(self):
+        for p in self.presets():
+            o = p["options"]
+            if p["plateforme"] == "Windows Desktop" and not vrai(o.get("codesign/enable")):
+                self.ajouter("13", ATTENTION, f"« {p['nom']} » : l'exécutable n'est pas signé. Téléchargé avec "
+                             "un navigateur, Windows SmartScreen le bloque (« Windows a protégé votre "
+                             "ordinateur »). Dis dans les instructions de cliquer sur « Informations "
+                             "complémentaires » puis « Exécuter quand même », ou distribue par Steam.")
+            if p["plateforme"] == "macOS" and _entier(chaine(o.get("notarization/notarization"))) == 0:
+                self.ajouter("13", ATTENTION, f"« {p['nom']} » : l'application n'est pas notarisée. "
+                             "Téléchargée, macOS (Gatekeeper) refuse de l'ouvrir. Dis dans les instructions d'aller "
+                             "dans Réglages Système > Confidentialité et sécurité > « Ouvrir quand même », ou "
+                             "distribue par Steam.")
+
     # Exigences du studio Quiche Lorraine Games
 
     def intro_studio(self):
@@ -649,6 +711,10 @@ class Audit:
             return
         version = lire_texte(os.path.join(self.racine, KIT, "VERSION")).strip() or "?"
         details = [f"kit {version}"]
+        if self.derniere_kit and comparer_versions(version, self.derniere_kit) < 0:
+            self.ajouter("K", ATTENTION, f"Le jeu a le kit {version}, la dernière version est la "
+                         f"{self.derniere_kit} : monte de version (tools/sync_kit.sh du kit, et le tag dans les "
+                         "uses: de la CI), ou garde celle-ci en connaissance de cause.")
         if self.kit_reference:
             self.comparer_kit(version)
         actives = chaines_de(reglage(self.projet, "editor_plugins/enabled"))
@@ -672,14 +738,20 @@ class Audit:
             elif noms.index(avec_apply[0]) > noms.index("Playtrail"):
                 self.ajouter("K", ATTENTION, f"QlgBuildInfo.apply() est dans l'autoload « {avec_apply[0]} », "
                              "chargé après Playtrail : remonte-le avant Playtrail dans la liste des autoloads.")
-        ci = []
-        dossier_ci = os.path.join(self.racine, ".github", "workflows")
-        if os.path.isdir(dossier_ci):
-            for nom in sorted(os.listdir(dossier_ci)):
-                if "godot-kit/.github/actions/" in lire_texte(os.path.join(dossier_ci, nom)):
-                    ci.append(nom)
-        details.append("CI : " + (", ".join(ci) + " utilise les actions du kit" if ci
-                                   else "aucun workflow n'utilise les actions du kit (check-kit, test-headless)"))
+        actions = {}  # action du kit -> tags référencés
+        for nom, texte in self.workflows().items():
+            for action, tag in KIT_ACTION.findall(texte):
+                actions.setdefault(action, set()).add(tag)
+        tags = sorted({t for ts in actions.values() for t in ts})
+        if tags and version != "?" and any(t != version for t in tags):
+            self.ajouter("K", ATTENTION, f"La CI référence le kit {', '.join('v' + t for t in tags)}, mais la "
+                         f"copie du jeu est en {version} : l'action check-kit échouera. Aligne les deux.")
+        if not actions:
+            details.append("CI : aucun workflow n'utilise les actions du kit")
+        else:
+            details.append("CI : actions du kit " + ", ".join(sorted(actions)))
+            if "check-kit" not in actions:
+                details.append("check-kit absente : rien ne vérifie que la copie du kit n'a pas divergé")
         self.ajouter("K", INFO, "Kit intégré.", details)
 
     def comparer_kit(self, version):
@@ -689,7 +761,7 @@ class Audit:
             return
         v_ref = lire_texte(os.path.join(reference, "VERSION")).strip()
         if v_ref and v_ref != version:
-            self.ajouter("K", INFO, f"Le jeu a le kit {version} ; la copie de référence est en {v_ref}.")
+            self.ajouter("K", INFO, f"Copie non comparée : le jeu a le kit {version}, la référence est en {v_ref}.")
             return
         locale = os.path.join(self.racine, KIT)
         differents = []
@@ -721,6 +793,10 @@ class Audit:
         version_sdk = None
         if os.path.isfile(cfg_plugin):
             version_sdk = chaine(lire_cfg(cfg_plugin).get("plugin", {}).get("version"))
+            if self.derniere_playtrail and comparer_versions(version_sdk or "0", self.derniere_playtrail) < 0:
+                self.ajouter("P", ATTENTION, f"Le SDK Playtrail du jeu est en {version_sdk}, la dernière version est "
+                             f"la {self.derniere_playtrail} : remplace addons/playtrail/ (CHANGELOG du SDK), ou "
+                             "garde celle-ci en connaissance de cause.")
         else:
             self.ajouter("P", ECHEC, "addons/playtrail/ est absent alors que le projet y fait référence.")
             actif = False
@@ -788,8 +864,11 @@ class Audit:
         self.retours(playtrail_actif)
         self.accord()
         self.logs()
+        self.options()
+        self.ci()
         if self.distance:
             self.distance_manuel()
+            self.signature()
         if self.studio:
             self.intro_studio()
             self.menus()
@@ -797,6 +876,16 @@ class Audit:
         ordre = list(CRITERES)
         self.resultats.sort(key=lambda r: ordre.index(r["critere"]))
         return self.resultats
+
+
+def comparer_versions(a, b):
+    """-1, 0 ou 1 en comparant les nombres de deux versions (« 0.8.1 » < « 0.9.0 »)."""
+    def nombres(v):
+        return [int(x) for x in re.findall(r"\d+", v.split("-")[0].split("+")[0])] or [0]
+    x, y = nombres(a), nombres(b)
+    n = max(len(x), len(y))
+    x, y = x + [0] * (n - len(x)), y + [0] * (n - len(y))
+    return (x > y) - (x < y)
 
 
 def lire_texte(chemin):
@@ -879,6 +968,8 @@ def main(argv=None):
                    help="sans les exigences du studio (intro, menus, kit) : jeu hors Quiche Lorraine Games")
     p.add_argument("--kit", metavar="DOSSIER",
                    help="copie du dépôt godot-kit, au tag voulu, pour comparer addons/qlg_kit")
+    p.add_argument("--version-kit", metavar="X.Y.Z", help="dernière version du kit (sinon : celle de --kit)")
+    p.add_argument("--version-playtrail", metavar="X.Y.Z", help="dernière version du SDK Playtrail")
     p.add_argument("--json", action="store_true", help="sortie JSON")
     args = p.parse_args(argv)
 
@@ -890,7 +981,8 @@ def main(argv=None):
               file=sys.stderr)
         return 2
 
-    audit = Audit(racine, distance=args.distance, studio=not args.generique, kit_reference=args.kit)
+    audit = Audit(racine, distance=args.distance, studio=not args.generique, kit_reference=args.kit,
+                  derniere_kit=args.version_kit, derniere_playtrail=args.version_playtrail)
     resultats = audit.lancer()
     if args.json:
         compte, verdict = resume(resultats)

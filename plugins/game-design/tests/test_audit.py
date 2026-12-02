@@ -100,6 +100,22 @@ def projet_complet(test):
         [preset.0.options]
 
         binary_format/architecture="x86_64"
+        codesign/enable=true
+        """)
+    p.ecrire("scripts/options.gd", """
+        extends Node
+
+        func appliquer(volume: float, plein_ecran: bool) -> void:
+        \tAudioServer.set_bus_volume_db(0, linear_to_db(volume))
+        \tDisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if plein_ecran
+        \t\telse DisplayServer.WINDOW_MODE_WINDOWED)
+        """)
+    p.ecrire(".github/workflows/ci.yml", """
+        jobs:
+          tests:
+            steps:
+              - uses: quiche-lorraine-games/godot-kit/.github/actions/check-kit@v0.9.0
+              - uses: quiche-lorraine-games/godot-kit/.github/actions/test-headless@v0.9.0
         """)
     p.ecrire("addons/qlg_kit/VERSION", "0.9.0\n")
     p.ecrire("addons/qlg_kit/plugin.cfg", '[plugin]\n\nname="QLG Kit"\nversion="0.9.0"\nscript="plugin.gd"\n')
@@ -318,6 +334,76 @@ class SauvegardePauseFeatures(unittest.TestCase):
         r = trouver(p.lancer(), "1", audit.ATTENTION)
         self.assertIn("dev_tools", r[0]["message"])
         self.assertNotIn("windows", r[0]["message"])
+
+
+class OptionsCiSignature(unittest.TestCase):
+    def test_options_absentes(self):
+        p = Projet(self)
+        p.projet('config/version="1"\n')
+        self.assertEqual(len(trouver(p.lancer("--generique"), "O", audit.ATTENTION)), 2)
+
+    def test_options_du_kit(self):
+        p = Projet(self)
+        p.projet('config/version="1"\n')
+        p.ecrire("scripts/settings.gd", 'extends QlgSettings\nvar graphics := QlgGraphics.new(self)\n'
+                 'func _ready():\n\tbind_bus("audio", "master", &"Master")\n')
+        self.assertTrue(trouver(p.lancer("--generique"), "O", audit.A_VERIFIER))
+
+    def test_ci(self):
+        p = Projet(self)
+        p.projet('config/version="1"\n')
+        self.assertTrue(trouver(p.lancer("--generique"), "C", audit.INFO))
+        r = trouver(projet_complet(self).lancer(), "C", audit.A_VERIFIER)
+        self.assertEqual(r[0]["details"], ["ci.yml : lance des tests"])
+
+    def test_tag_du_kit_dans_la_ci_different(self):
+        p = projet_complet(self)
+        p.ecrire(".github/workflows/ci.yml", "- uses: quiche-lorraine-games/godot-kit/.github/actions/check-kit@v0.8.1\n")
+        messages = " ".join(x["message"] for x in trouver(p.lancer(), "K", audit.ATTENTION))
+        self.assertIn("v0.8.1", messages)
+
+    def test_versions_en_retard(self):
+        p = projet_complet(self)
+        a = audit.Audit(p.racine, derniere_kit="0.10.0", derniere_playtrail="0.12.1")
+        r = a.lancer()
+        self.assertIn("0.10.0", trouver(r, "K", audit.ATTENTION)[0]["message"])
+        self.assertIn("0.12.1", trouver(r, "P", audit.ATTENTION)[0]["message"])
+        a = audit.Audit(p.racine, derniere_kit="0.9.0", derniere_playtrail="0.12.0")
+        r = a.lancer()
+        self.assertFalse(trouver(r, "K", audit.ATTENTION) or trouver(r, "P", audit.ATTENTION))
+
+    def test_comparer_versions(self):
+        self.assertEqual(audit.comparer_versions("0.8.1", "0.9.0"), -1)
+        self.assertEqual(audit.comparer_versions("0.10.0", "0.9.0"), 1)
+        self.assertEqual(audit.comparer_versions("1.0", "1.0.0"), 0)
+
+    def test_signature_seulement_a_distance(self):
+        p = projet_complet(self)
+        p.ecrire("export_presets.cfg", """
+            [preset.0]
+
+            name="Windows"
+            platform="Windows Desktop"
+            export_path="build/w/jeu.exe"
+
+            [preset.0.options]
+
+            codesign/enable=false
+
+            [preset.1]
+
+            name="Mac"
+            platform="macOS"
+            export_path="build/m/jeu.zip"
+
+            [preset.1.options]
+
+            notarization/notarization=0
+            """)
+        messages = " ".join(x["message"] for x in trouver(p.lancer("--distance"), "13", audit.ATTENTION))
+        self.assertIn("SmartScreen", messages)
+        self.assertIn("Gatekeeper", messages)
+        self.assertFalse(trouver(p.lancer(), "13"))
 
 
 class Logs(unittest.TestCase):

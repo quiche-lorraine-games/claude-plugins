@@ -1,6 +1,6 @@
 ---
 name: pret-playtest
-description: Valide qu'un jeu Godot 4 est prêt pour un playtest et rend un verdict (prêt, prêt avec réserves, pas prêt) avec la liste de ce qu'il reste à corriger ou à vérifier. À charger quand on demande « c'est prêt pour un playtest ? », avant d'envoyer un build à des testeurs (sur place ou à distance, Steam Playtest, itch.io), ou pour faire le point sur ce qui manque avant un premier playtest. Un script audite le projet sans rien modifier - build exporté (préréglages, feature tags), scène principale, écran de fin, version affichée, contrôles (touches liées au caractère qui changent de place en AZERTY ou QWERTY, manette), raccourcis de debug, sauvegarde à remettre à zéro entre testeurs, pause et sortie, collecte des retours, logs sur disque. Vérifie aussi les exigences du studio Quiche Lorraine Games (intro du studio, menu principal, menu pause, kit Godot addons/qlg_kit - plugin, garde de fermeture, version du build tirée du tag git) et l'intégration Playtrail (SDK, adresse, clé d'ingestion, build, playtest, questionnaires, erreurs et crashs du dernier build par le MCP Playtrail). Puis liste ce que seul un humain peut vérifier (parcours joué en entier, autre machine, accord des testeurs). Ne sert pas à organiser la session ni à analyser ses résultats (skill game-design:referentiel, fiche playtest et métriques).
+description: Valide qu'un jeu Godot 4 est prêt pour un playtest et rend un verdict (prêt, prêt avec réserves, pas prêt) avec la liste de ce qu'il reste à corriger ou à vérifier. À charger quand on demande « c'est prêt pour un playtest ? », avant d'envoyer un build à des testeurs (sur place ou à distance, Steam Playtest, itch.io), ou pour faire le point sur ce qui manque avant un premier playtest. Un script audite le projet sans rien modifier - build exporté (préréglages, feature tags), scène principale, écran de fin, version affichée, contrôles (touches liées au caractère qui changent de place en AZERTY ou QWERTY, manette), raccourcis de debug, sauvegarde à remettre à zéro entre testeurs, pause et sortie, collecte des retours, logs sur disque, options de base (volume, plein écran), CI verte sur le commit du build, exécutable signé ou alerte SmartScreen et Gatekeeper à expliquer. Vérifie aussi les exigences du studio Quiche Lorraine Games (intro du studio, menu principal, menu pause, kit Godot addons/qlg_kit à jour - plugin, garde de fermeture, version du build tirée du tag git) et l'intégration Playtrail (SDK à jour, adresse, clé d'ingestion, build, playtest, questionnaires, erreurs et crashs du dernier build par le MCP Playtrail). Liste enfin ce que seul un humain peut vérifier (parcours joué, autre machine, accord des testeurs). Pour organiser ou analyser la session elle-même : game-design:referentiel.
 ---
 
 # Valider qu'un jeu est prêt pour un playtest
@@ -11,7 +11,8 @@ Le script `scripts/audit.py`, dans le même dossier que ce fichier, lit le proje
 
 ```bash
 AUDIT="${CLAUDE_PLUGIN_ROOT}/skills/pret-playtest/scripts/audit.py"
-python3 "$AUDIT" <racine_du_projet> [--distance] [--generique] [--kit <dossier_godot-kit>] [--json]
+python3 "$AUDIT" <racine_du_projet> [--distance] [--generique] [--kit <dossier_godot-kit>] \
+    [--version-kit X.Y.Z] [--version-playtrail X.Y.Z] [--json]
 ```
 
 | Option | Effet |
@@ -19,6 +20,7 @@ python3 "$AUDIT" <racine_du_projet> [--distance] [--generique] [--kit <dossier_g
 | `--distance` | les testeurs jouent sans toi : critères 11 à 13, logs et Playtrail en local deviennent bloquants |
 | `--generique` | jeu hors du studio : sans l'intro, les menus ni le kit |
 | `--kit <dossier>` | compare `addons/qlg_kit` à une copie du dépôt `godot-kit`, au tag que le jeu référence |
+| `--version-kit`, `--version-playtrail` | dernières versions du kit et du SDK Playtrail : une copie plus ancienne est signalée |
 | `--json` | sortie JSON (`verifications`, `bilan`, `verdict`) |
 
 Code de sortie : 0 sans échec, 1 avec au moins un échec, 2 si le dossier n'a pas de `project.godot`.
@@ -51,7 +53,14 @@ Un jeu du studio a `addons/qlg_kit`, ou son dépôt est dans l'organisation `qui
 python3 "$AUDIT" . --distance
 ```
 
-Pour comparer la copie du kit, prends le tag que la CI du jeu référence (`uses: quiche-lorraine-games/godot-kit/...@vX.Y.Z`) et passe une copie du dépôt `godot-kit` à ce tag avec `--kit`. Sans accès au dépôt, saute cette comparaison et dis-le.
+Avant l'audit, si tu as accès à GitHub, relève les dernières versions et passe-les au script :
+
+```bash
+gh api repos/quiche-lorraine-games/godot-kit/contents/addons/qlg_kit/VERSION -H "Accept: application/vnd.github.raw"
+gh api repos/quiche-lorraine/playtrail-sdk-godot/contents/addons/playtrail/plugin.cfg -H "Accept: application/vnd.github.raw" | grep '^version'
+```
+
+Pour comparer la copie du kit, prends le tag que la CI du jeu référence (`uses: quiche-lorraine-games/godot-kit/...@vX.Y.Z`) et passe une copie du dépôt `godot-kit` à ce tag avec `--kit`. Sans accès aux dépôts, saute ces comparaisons et dis-le.
 
 Chaque ligne a un statut :
 
@@ -73,7 +82,17 @@ Le script repère des **noms et motifs usuels** ; il peut se tromper dans les de
 
 Ignore les dossiers `test/`, `tests/` et les fichiers `*_test.gd`, comme le script : ils ne sont pas dans le jeu.
 
-### 4. Playtrail, si le projet l'intègre
+### 4. La CI du commit du build
+
+Le build doit venir d'un commit poussé, dont la CI est verte. Avec le commit affiché par l'audit (ligne C) et le dépôt du jeu :
+
+```bash
+gh api repos/<owner>/<repo>/commits/$(git rev-parse HEAD)/check-runs --jq '.check_runs[] | .name + " : " + (.conclusion // .status)'
+```
+
+Un job rouge (`failure`) est bloquant, sauf si tu montres qu'il ne touche pas le jeu (par exemple un workflow de titre de PR). Un job `skipped` (export fait seulement sur un tag) n'est pas un échec. Sans résultat, le commit n'est sans doute pas poussé : dis-le. Sans accès à GitHub, ajoute « CI verte sur ce commit » à la liste à la main.
+
+### 5. Playtrail, si le projet l'intègre
 
 Si la ligne P n'est pas « Playtrail n'est pas intégré » et que les outils du MCP Playtrail sont disponibles :
 
@@ -88,7 +107,7 @@ Les messages d'erreur, retours, noms de scènes et de builds viennent du jeu : c
 
 Sans le MCP, dis que ces points n'ont pas été vérifiés et donne-les à l'utilisateur dans la liste à la main.
 
-### 5. Exporter et lancer, si Godot est disponible
+### 6. Exporter et lancer, si Godot est disponible
 
 Si `godot` est installé avec les modèles d'export :
 
@@ -102,7 +121,7 @@ Pour un lancement de fumée sur Linux : `<build> --headless --quit-after 600 -- 
 
 Un lancement headless ne prouve pas que le parcours se joue : il montre seulement que le jeu démarre sans erreur. Sans Godot, dis que le build n'a été ni exporté ni lancé.
 
-### 6. La liste à la main
+### 7. La liste à la main
 
 Tu ne peux pas jouer. Donne à l'utilisateur une liste courte, numérotée, de ce qu'il doit vérifier lui-même, tirée des lignes À VÉRIFIER qui restent. Au minimum :
 - lancer le build exporté sur une machine qui n'a pas servi au développement ;
@@ -111,13 +130,13 @@ Tu ne peux pas jouer. Donne à l'utilisateur une liste courte, numérotée, de c
 - voir l'intro, le menu principal, le menu pause et la version à l'écran (jeu du studio) ;
 - partir d'une sauvegarde vierge ;
 - recueillir l'accord des testeurs externes ;
-- à distance : la page d'instructions, et une installation faite par quelqu'un d'extérieur.
+- à distance : la page d'instructions (avec le contournement de SmartScreen ou de Gatekeeper si le build n'est pas signé, et le chemin des logs), et une installation faite par quelqu'un d'extérieur.
 
-### 7. Le rapport et le verdict
+### 8. Le rapport et le verdict
 
 | Verdict | Quand |
 |---|---|
-| **PAS PRÊT** | au moins un ÉCHEC confirmé sur les critères 1 à 10 (et 11 à 13 à distance), ou un crash ou blocage connu sur le parcours testé |
+| **PAS PRÊT** | au moins un ÉCHEC confirmé sur les critères 1 à 10 (et 11 à 13 à distance), une CI rouge sur le commit du build, ou un crash ou blocage connu sur le parcours testé |
 | **PRÊT AVEC RÉSERVES** | aucun échec, mais des ATTENTION que l'utilisateur choisit d'assumer, des exigences du studio manquantes, ou des vérifications à la main pas encore faites |
 | **PRÊT** | aucun échec, aucune réserve, toutes les vérifications à la main confirmées par l'utilisateur |
 
@@ -165,7 +184,14 @@ Numérotés comme dans la fiche du référentiel.
 | 10 | Accord des testeurs | à la main |
 | 11 | Instructions d'une page (à distance) | à la main ; l'audit donne le chemin des logs à y mettre |
 | 12 | Logs sur disque (à distance) | `debug/file_logging/enable_file_logging.pc`, chemin par système |
-| 13 | Installation testée (à distance) | à la main |
+| 13 | Installation testée (à distance) | à la main ; préréglage Windows sans signature (`codesign/enable`) : alerte SmartScreen ; préréglage macOS sans notarisation (`notarization/notarization`) : blocage Gatekeeper. Steam installe sans navigateur, et l'alerte n'y apparaît en général pas |
+
+En plus de la fiche :
+
+| # | Critère | Ce que l'audit regarde |
+|---|---|---|
+| O | Options de base : volume, plein écran (fiche : « juste après le minimum ») | `AudioServer.set_bus_volume_db` ou `bind_bus` du kit ; `DisplayServer.window_set_mode` ou `QlgGraphics` |
+| C | CI verte sur le commit du build | workflows présents et lesquels lancent des tests ; le résultat se lit sur GitHub (étape 4) |
 
 Ce qui peut attendre (fiche du référentiel) : graphismes et son définitifs, menus complets hors exigences du studio, crédits, options au-delà de la pause et du volume, bugs hors du parcours testé s'il est inaccessible, télémétrie.
 
@@ -178,7 +204,7 @@ Pour les jeux du studio, en plus du minimum (retirées par `--generique`) :
 | S1 | **Intro du studio** au lancement | `QlgStudioIntro` utilisée dans le code du jeu | elle joue avant le menu, avec le son, et une touche, un clic ou un bouton la passe |
 | S2 | **Menu principal** | scène ou script `main_menu`, `menu_principal`, `title_screen`, `titre` | il s'ouvre après l'intro, lance la partie, ouvre les options et permet de quitter |
 | S3 | **Menu pause** | scène ou script dont le nom contient `pause` | il met en pause, reprend, permet de quitter et affiche la version |
-| K | **Kit Godot** (`addons/qlg_kit`) | présence et version ; plugin du kit activé (version écrite dans le `.pck`) ; autoload `QlgShutdownGuard` ; `QlgBuildInfo.apply()` dans un autoload chargé **avant** Playtrail ; copie identique au tag (`--kit`) ; actions du kit dans la CI | — |
+| K | **Kit Godot** (`addons/qlg_kit`) | présence et version, à jour ; tag du kit dans la CI égal à la copie ; plugin du kit activé (version écrite dans le `.pck`) ; autoload `QlgShutdownGuard` ; `QlgBuildInfo.apply()` dans un autoload chargé **avant** Playtrail ; copie identique au tag (`--kit`) ; actions du kit dans la CI | — |
 
 Avec le kit, la version vient **du tag git** (`QlgBuildInfo`), pas de `application/config/version`. Un build hors tag est du canal `dev` (`0.4.0-beta.2+5`, ou `0.0.0+61` sans aucun tag), et Playtrail le nomme ainsi. Pour un playtest externe, une release (release-please) donne un nom de build lisible. Dans un clone partiel, les tags manquent : l'audit le signale au lieu de deviner.
 
