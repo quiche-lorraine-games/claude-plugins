@@ -6,7 +6,7 @@
 
 - Tu veux savoir si un build peut partir en playtest.
 - Tu prépares le premier playtest d'un projet et tu ne sais pas quoi faire en priorité.
-- Un agent te demande « c'est prêt pour un playtest ? » : dérouler la liste ci-dessous.
+- Un agent te demande « c'est prêt pour un playtest ? » : dérouler la liste ci-dessous. Pour un projet Godot, le skill `game-design:pret-playtest` audite le projet sur ces critères et rend un verdict.
 
 ---
 

@@ -8,7 +8,7 @@
     {
       "name": "game-design",
       "source": "./plugins/game-design",
-      "description": "Référentiel de game design général en français, consulté par les agents pendant le développement d'un jeu."
+      "description": "Référentiel de game design général en français, consulté par les agents pendant le développement d'un jeu, et validation d'un jeu Godot avant un playtest."
     },
     {
       "name": "tripo",

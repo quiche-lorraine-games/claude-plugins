@@ -4,6 +4,7 @@ Plugin Claude Code qui fournit un référentiel de **game design général**, en
 
 Le plugin contient :
 - **le skill `game-design:referentiel`** : une table de routage « tâche → fiche » et une quarantaine de fiches, dont 8 fiches genres, 5 gabarits, un glossaire et une bibliographie ;
+- **le skill `game-design:pret-playtest`** : valide qu'un jeu Godot 4 est prêt pour un playtest. Un script audite le projet sans le modifier, l'agent confirme en lisant le code et en interrogeant Playtrail, puis rend un verdict (prêt, prêt avec réserves, pas prêt) avec la liste de ce qu'un humain doit encore vérifier. Il couvre aussi les exigences du studio : intro, menu principal, menu pause et kit Godot (`addons/qlg_kit`) ;
 - **un hook de démarrage** qui rappelle à l'agent, en une phrase, que le référentiel existe et quand le charger.
 
 Chaque fiche suit le même format : résumé, situations où la consulter, règles concrètes et valeurs de départ, pièges, checklist, pistes d'implémentation, liens et sources.
@@ -20,6 +21,14 @@ Voir le [README de la marketplace](../../README.md) pour les sessions cloud et l
 ## Utilisation
 
 Une fois le plugin installé, rien à faire : le hook de démarrage signale le référentiel à l'agent, qui charge le skill quand la tâche porte sur le jeu. On peut aussi le demander explicitement avec `/game-design:referentiel`.
+
+Pour savoir si un build peut partir en playtest, demander « c'est prêt pour un playtest ? » ou lancer `/game-design:pret-playtest`. Le script se lance aussi seul, depuis la racine du jeu :
+
+```bash
+python3 ~/.claude/plugins/marketplaces/quiche-lorraine-games/plugins/game-design/skills/pret-playtest/scripts/audit.py . --distance
+```
+
+Options : `--distance` (testeurs sans toi), `--generique` (jeu hors du studio : sans intro, menus ni kit), `--kit <dossier>` (compare `addons/qlg_kit` à une copie du dépôt `godot-kit`), `--json`. Il ne lit que GDScript et les scènes ; Unity et Unreal se vérifient avec la checklist de la fiche « Rendre un jeu playtestable ».
 
 Pour un projet où le référentiel doit être systématiquement consulté, ajouter au `CLAUDE.md` du jeu :
 
@@ -48,6 +57,11 @@ skills/referentiel/
                   gabarits (GDD, fiche mécanique, persona, plan et rapport de playtest)
   glossaire.md    vocabulaire du game design
   sources.md      livres, talks et articles de référence
+skills/pret-playtest/
+  SKILL.md        déroulé de la validation, critères, exigences du studio, Playtrail, verdict
+  scripts/audit.py  audit d'un projet Godot 4 (bibliothèque standard de Python 3)
+tests/
+  test_audit.py   tests du script : python3 -m unittest discover -s plugins/game-design/tests
 hooks/
   hooks.json      hook SessionStart
   rappel.md       rappel injecté au démarrage (à garder court)

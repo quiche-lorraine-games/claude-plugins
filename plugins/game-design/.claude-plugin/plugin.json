@@ -1,6 +1,6 @@
 {
   "name": "game-design",
-  "description": "Référentiel de game design général en français : fiches thématiques (boucles, game feel, contrôles, combat, IA, progression, économie, équilibrage, level design, narration, UI/UX, audio, accessibilité, profils de joueurs, playtest), fiches genres et gabarits, à consulter pendant le développement d'un jeu.",
+  "description": "Référentiel de game design général en français : fiches thématiques (boucles, game feel, contrôles, combat, IA, progression, économie, équilibrage, level design, narration, UI/UX, audio, accessibilité, profils de joueurs, playtest), fiches genres et gabarits, à consulter pendant le développement d'un jeu ; et la validation d'un jeu Godot avant un playtest, avec verdict.",
   "author": {
     "name": "Quiche Lorraine Games"
   },
