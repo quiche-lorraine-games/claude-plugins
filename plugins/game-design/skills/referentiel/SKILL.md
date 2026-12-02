@@ -42,7 +42,7 @@ Base de connaissances de game design, indépendante de tout projet, pour servir 
 | Effets sonores, mixage, musique adaptative | [interface/audio.md](interface/audio.md) |
 | Options d'accessibilité, sous-titres, daltonisme, remapping | [interface/accessibilite.md](interface/accessibilite.md) |
 | Organiser le développement, prototyper, maîtriser le périmètre | [production/processus-et-prototypage.md](production/processus-et-prototypage.md) |
-| Savoir si un build peut partir en playtest : le minimum à avoir | [production/rendre-un-jeu-playtestable.md](production/rendre-un-jeu-playtestable.md) |
+| Savoir si un build peut partir en playtest : le minimum à avoir (pour auditer un projet Godot et rendre un verdict : skill `game-design:pret-playtest`) | [production/rendre-un-jeu-playtestable.md](production/rendre-un-jeu-playtestable.md) |
 | Organiser ou analyser un playtest, télémétrie | [production/playtest-et-metriques.md](production/playtest-et-metriques.md) |
 | Rédiger un GDD | [production/templates/gdd-une-page.md](production/templates/gdd-une-page.md) |
 | Spécifier une mécanique | [production/templates/fiche-mecanique.md](production/templates/fiche-mecanique.md) |
