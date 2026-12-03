@@ -24,7 +24,7 @@ Plugins actuels :
 ## Règles
 
 - Un plugin n'installe que le contenu de son dossier : tout fichier dont un skill a besoin doit être dans le dossier du plugin, et de préférence dans le dossier du skill. Les liens relatifs d'un skill ne sortent jamais de son dossier.
-- Un `SKILL.md` reste sous 500 lignes, et sa `description` sous environ 1 500 caractères (au-delà, elle est tronquée dans la liste des skills).
+- Un `SKILL.md` reste sous 500 lignes, et sa `description` fait au plus 1 024 caractères (claude.ai la coupe au-delà, et `claude plugin validate` le signale).
 - Pas de champ `version` dans les manifestes : les utilisateurs suivent les commits de la branche par défaut.
 - Un hook `SessionStart` s'exécute dans chaque session où le plugin est activé : son texte doit rester très court.
 
